@@ -1,0 +1,33 @@
+{
+  "name": "bella-cosi-boutique",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "npm run configure && netlify dev",
+    "build": "npm run configure && prisma generate && tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "configure": "node scripts/generate-public-config.mjs",
+    "prisma:generate": "prisma generate",
+    "migrate:dev": "prisma migrate dev --schema prisma/schema.prisma",
+    "migrate:prod": "prisma migrate deploy --schema prisma/schema.prisma",
+    "db:seed": "tsx prisma/seed.ts",
+    "db:studio": "prisma studio --schema prisma/schema.prisma"
+  },
+  "dependencies": {
+    "@netlify/functions": "^3.1.10",
+    "@prisma/client": "^6.19.0",
+    "@supabase/supabase-js": "^2.57.4",
+    "zod": "^4.1.11"
+  },
+  "devDependencies": {
+    "@types/node": "^22.18.6",
+    "netlify-cli": "^23.11.0",
+    "prisma": "^6.19.0",
+    "tsx": "^4.20.5",
+    "typescript": "^5.9.2"
+  }
+}

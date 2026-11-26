@@ -1,3 +1,5 @@
+import { apiRequest, supabaseClient } from './supabase-client.js';
+
 const currency = new Intl.NumberFormat('pt-BR', {
   style: 'currency',
   currency: 'BRL',
@@ -11,8 +13,6 @@ const statuses = [
 const ordersById = new Map();
 const sessionsById = new Map();
 let selectedSessionId = null;
-let socket;
-let reconnectTimer;
 let toastTimer;
 
 const orderBoard = document.querySelector('#order-board');
@@ -142,7 +142,7 @@ function appendMessage(message) {
     return;
   consultantThread.querySelector('.thread-empty')?.remove();
   const bubble = document.createElement('div');
-  bubble.className = `message-bubble ${message.sender === 'consultant' ? 'is-own' : ''}`;
+  bubble.className = `message-bubble ${String(message.sender).toLowerCase() === 'consultant' ? 'is-own' : ''}`;
   bubble.dataset.messageId = message.id;
   const text = document.createElement('span');
   text.textContent = message.text;
@@ -157,11 +157,6 @@ function appendMessage(message) {
   consultantThread.scrollTop = consultantThread.scrollHeight;
 }
 
-function sendSocket(message) {
-  if (socket?.readyState === WebSocket.OPEN)
-    socket.send(JSON.stringify(message));
-}
-
 function setConnection(online) {
   document
     .querySelector('#connection-dot')
@@ -171,73 +166,96 @@ function setConnection(online) {
     : 'Reconectando';
 }
 
-function connectSocket() {
-  clearTimeout(reconnectTimer);
-  const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  socket = new WebSocket(`${protocol}//${location.host}/ws?role=consultant`);
-  socket.addEventListener('open', () => setConnection(true));
-  socket.addEventListener('message', (event) => {
-    let message;
-    try {
-      message = JSON.parse(event.data);
-    } catch {
-      return;
-    }
-    if (message.channel === 'orders_channel' && message.type === 'snapshot') {
-      ordersById.clear();
-      message.orders.forEach((order) => ordersById.set(order.id, order));
-      renderOrders();
-    }
-    if (
-      message.channel === 'orders_channel' &&
-      (message.type === 'order:created' || message.type === 'order:updated')
-    ) {
-      ordersById.set(message.order.id, message.order);
-      renderOrders();
-      if (message.type === 'order:created')
-        showToast(`Novo pedido de ${message.order.customerName}.`);
-    }
-    if (message.channel === 'orders_channel' && message.type === 'order:error')
-      showToast(message.message);
-    if (message.channel === 'chat_channel' && message.type === 'sessions') {
-      sessionsById.clear();
-      message.sessions.forEach((session) =>
-        sessionsById.set(session.sessionId, session),
-      );
-      renderSessions();
-      renderThread();
-    }
-    if (message.channel === 'chat_channel' && message.type === 'chat:message') {
-      const { message: chatMessage } = message;
-      const session = sessionsById.get(chatMessage.sessionId);
-      if (!session) return;
-      if (!session.messages.some((item) => item.id === chatMessage.id))
-        session.messages.push(chatMessage);
-      renderSessions();
-      if (selectedSessionId === chatMessage.sessionId)
-        appendMessage(chatMessage);
-    }
-  });
-  socket.addEventListener('close', () => {
+async function loadOrders() {
+  const orders = await apiRequest('/api/orders');
+  ordersById.clear();
+  orders.forEach((order) => ordersById.set(order.id, order));
+  renderOrders();
+}
+
+async function loadSessions() {
+  const sessions = await apiRequest('/api/chats');
+  sessionsById.clear();
+  sessions.forEach((session) =>
+    sessionsById.set(session.id, {
+      ...session,
+      sessionId: session.id,
+      messages: session.messages ?? [],
+    }),
+  );
+  if (!sessionsById.has(selectedSessionId)) selectedSessionId = null;
+  renderSessions();
+  renderThread();
+}
+
+async function initializeDashboard() {
+  if (!supabaseClient) {
+    location.replace('/login');
+    return;
+  }
+  const {
+    data: { session },
+  } = await supabaseClient.auth.getSession();
+  if (!session) {
+    location.replace('/login');
+    return;
+  }
+
+  try {
+    await Promise.all([loadOrders(), loadSessions()]);
+    setConnection(true);
+  } catch (error) {
     setConnection(false);
-    reconnectTimer = setTimeout(connectSocket, 1800);
-  });
-  socket.addEventListener('error', () => setConnection(false));
+    showToast(error.message || 'Não foi possível carregar o painel.');
+    if (error.message.includes('Autenticação')) location.replace('/login');
+    return;
+  }
+
+  supabaseClient
+    .channel('consultant-dashboard')
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'orders' },
+      () => {
+        loadOrders().catch(() => setConnection(false));
+      },
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'chat_sessions' },
+      () => {
+        loadSessions().catch(() => setConnection(false));
+      },
+    )
+    .on(
+      'postgres_changes',
+      { event: 'INSERT', schema: 'public', table: 'chat_messages' },
+      () => {
+        loadSessions().catch(() => setConnection(false));
+      },
+    )
+    .subscribe((status) => setConnection(status === 'SUBSCRIBED'));
 }
 
 orderBoard.addEventListener('click', (event) => {
   const button = event.target.closest('[data-next-order]');
   if (!button) return;
   button.disabled = true;
-  sendSocket({
-    channel: 'orders_channel',
-    type: 'order:update',
-    orderId: button.dataset.nextOrder,
-    status: button.dataset.nextStatus,
-  });
-  setTimeout(() => {
-    if (button.isConnected) button.disabled = false;
-  }, 1200);
+  apiRequest('/api/orders', {
+    method: 'PATCH',
+    body: JSON.stringify({
+      orderId: button.dataset.nextOrder,
+      status: button.dataset.nextStatus,
+    }),
+  })
+    .then((order) => {
+      ordersById.set(order.id, order);
+      renderOrders();
+    })
+    .catch((error) => {
+      showToast(error.message || 'Não foi possível atualizar o pedido.');
+      if (button.isConnected) button.disabled = false;
+    });
 });
 
 sessionList.addEventListener('click', (event) => {
@@ -253,17 +271,16 @@ chatForm.addEventListener('submit', (event) => {
   const input = document.querySelector('#consultant-message-input');
   const text = input.value.trim();
   if (!text || !selectedSessionId) return;
-  if (socket?.readyState !== WebSocket.OPEN) {
-    showToast('Reconectando ao atendimento...');
-    return;
-  }
-  sendSocket({
-    channel: 'chat_channel',
-    type: 'chat:message',
-    sessionId: selectedSessionId,
-    text,
-  });
-  input.value = '';
+  apiRequest('/api/chats', {
+    method: 'POST',
+    body: JSON.stringify({ sessionId: selectedSessionId, text }),
+  })
+    .then(() => {
+      input.value = '';
+    })
+    .catch((error) =>
+      showToast(error.message || 'Não foi possível enviar a mensagem.'),
+    );
 });
 
 document.querySelectorAll('.dashboard-tab').forEach((tab) =>
@@ -286,4 +303,9 @@ document.querySelectorAll('.dashboard-tab').forEach((tab) =>
 setInterval(() => {
   if (ordersById.size) renderOrders();
 }, 60000);
-connectSocket();
+document.querySelector('#sign-out').addEventListener('click', async () => {
+  await supabaseClient?.auth.signOut();
+  location.replace('/login');
+});
+
+initializeDashboard();

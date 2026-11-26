@@ -1,0 +1,97 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum OrderStatus {
+  NEW
+  PICKING
+  AWAITING_PAYMENT
+  COMPLETED
+
+  @@map("order_status")
+}
+
+enum MessageSender {
+  CUSTOMER
+  CONSULTANT
+
+  @@map("message_sender")
+}
+
+model Product {
+  id          String      @id
+  name        String
+  category    String
+  price       Decimal     @db.Decimal(10, 2)
+  imageUrl    String      @map("image_url")
+  description String
+  sizes       String[]
+  colors      Json
+  tag         String?
+  active      Boolean     @default(true)
+  orderItems  OrderItem[]
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([active, category])
+  @@map("products")
+}
+
+model Order {
+  id           String      @id @default(cuid())
+  customerName String      @map("customer_name")
+  phone        String
+  status       OrderStatus @default(NEW)
+  total        Decimal     @db.Decimal(10, 2)
+  items        OrderItem[]
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([status, createdAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id        String   @id @default(cuid())
+  orderId   String   @map("order_id")
+  productId String   @map("product_id")
+  name      String
+  size      String
+  color     String
+  quantity  Int
+  unitPrice Decimal  @map("unit_price") @db.Decimal(10, 2)
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@map("order_items")
+}
+
+model ChatSession {
+  id           String        @id @db.Uuid
+  customerName String        @default("Cliente") @map("customer_name")
+  online       Boolean       @default(false)
+  messages     ChatMessage[]
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastSeenAt   DateTime      @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+
+  @@index([lastSeenAt])
+  @@map("chat_sessions")
+}
+
+model ChatMessage {
+  id        String        @id @default(cuid())
+  sessionId String        @map("session_id") @db.Uuid
+  sender    MessageSender
+  text      String        @db.VarChar(2000)
+  session   ChatSession   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([sessionId, createdAt])
+  @@map("chat_messages")
+}

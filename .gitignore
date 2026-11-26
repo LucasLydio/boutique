@@ -93,6 +93,8 @@ web_modules/
 
 # dotenv environment variable files
 .env
+.env.*
+!.env.example
 .env.development.local
 .env.test.local
 .env.production.local
@@ -158,6 +160,7 @@ dist
 
 ### Remix+Netlify ###
 /.netlify
+/public/components/config.generated.js
 
 ### vs ###
 ## Ignore Visual Studio temporary files, build results, and

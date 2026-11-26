@@ -1,3 +1,5 @@
+import { apiRequest } from './supabase-client.js';
+
 const currency = new Intl.NumberFormat('pt-BR', {
   style: 'currency',
   currency: 'BRL',
@@ -10,6 +12,24 @@ const bagDrawer = document.querySelector('#bag-drawer');
 const drawerScrim = document.querySelector('#drawer-scrim');
 const checkoutFeedback = document.querySelector('#checkout-feedback');
 const toast = document.querySelector('#toast');
+const fallbackImages = {
+  'vestido-livia':
+    'https://images.unsplash.com/photo-1595777457583-95e059d581b8?auto=format&fit=crop&w=900&q=85',
+  'blusa-aurora':
+    'https://images.unsplash.com/photo-1551163943-3f6a855d1153?auto=format&fit=crop&w=900&q=85',
+  'calca-milano':
+    'https://images.unsplash.com/photo-1594633312681-425c7b97ccd1?auto=format&fit=crop&w=900&q=85',
+  'conjunto-celeste':
+    'https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=900&q=85',
+  'vestido-chiara':
+    'https://images.unsplash.com/photo-1496747611176-843222e1e57c?auto=format&fit=crop&w=900&q=85',
+  'blusa-luce':
+    'https://images.unsplash.com/photo-1566206091558-7f218b696731?auto=format&fit=crop&w=900&q=85',
+  'saia-firenze':
+    'https://images.unsplash.com/photo-1583496661160-fb5886a0aaaa?auto=format&fit=crop&w=900&q=85',
+  'bolsa-amalfi':
+    'https://images.unsplash.com/photo-1584917865442-de89df76afd3?auto=format&fit=crop&w=900&q=85',
+};
 
 let products = [];
 let activeCategory = 'Todas';
@@ -18,8 +38,7 @@ let selectedSize = '';
 let selectedColor = '';
 let selectedQuantity = 1;
 let pendingCheckout = false;
-let socket;
-let reconnectTimer;
+let chatRefreshTimer;
 let toastTimer;
 let bag = readStorage('bellaCosiBag', []);
 const sessionId = getSessionId();
@@ -62,6 +81,20 @@ function showToast(message) {
   toastTimer = setTimeout(() => toast.classList.remove('is-visible'), 2600);
 }
 
+function bindImageFallbacks(container) {
+  container.querySelectorAll('img[data-fallback-src]').forEach((image) => {
+    image.addEventListener(
+      'error',
+      () => {
+        if (image.dataset.fallbackUsed) return;
+        image.dataset.fallbackUsed = 'true';
+        image.src = image.dataset.fallbackSrc;
+      },
+      { once: true },
+    );
+  });
+}
+
 function renderProducts() {
   const term = searchInput.value.trim().toLocaleLowerCase('pt-BR');
   const filtered = products.filter((product) => {
@@ -81,7 +114,7 @@ function renderProducts() {
       (product, index) => `
     <article class="product-card">
       <div class="product-visual">
-        <img src="${escapeHtml(product.image)}" alt="${escapeHtml(product.name)}" loading="lazy">
+        <img src="${escapeHtml(product.image)}" data-fallback-src="${fallbackImages[product.id]}" alt="${escapeHtml(product.name)}" loading="lazy">
         ${product.tag ? `<span class="product-tag">${escapeHtml(product.tag)}</span>` : ''}
         <button class="quick-add" type="button" data-product="${escapeHtml(product.id)}" aria-label="Ver detalhes de ${escapeHtml(product.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
       </div>
@@ -94,6 +127,7 @@ function renderProducts() {
     </article>`,
     )
     .join('');
+  bindImageFallbacks(productGrid);
 }
 
 function openProduct(productId) {
@@ -104,7 +138,7 @@ function openProduct(productId) {
   selectedQuantity = 1;
   productDialog.innerHTML = `
     <div class="product-dialog-content">
-      <img class="dialog-product-image" src="${escapeHtml(selectedProduct.image)}" alt="${escapeHtml(selectedProduct.name)}">
+      <img class="dialog-product-image" src="${escapeHtml(selectedProduct.image)}" data-fallback-src="${fallbackImages[selectedProduct.id]}" alt="${escapeHtml(selectedProduct.name)}">
       <div class="dialog-product-details">
         <button class="icon-button dialog-close" type="button" aria-label="Fechar detalhes">×</button>
         <p class="eyebrow">${escapeHtml(selectedProduct.category)}</p>
@@ -120,6 +154,7 @@ function openProduct(productId) {
         <button class="button button-primary add-to-bag" type="button">Adicionar à sacola <span aria-hidden="true">→</span></button>
       </div>
     </div>`;
+  bindImageFallbacks(productDialog);
   productDialog.showModal();
 }
 
@@ -166,13 +201,14 @@ function renderBag() {
     .map((line, index) => {
       const product = products.find((entry) => entry.id === line.productId);
       return `<article class="bag-line">
-      <img src="${escapeHtml(product.image)}" alt="">
+      <img src="${escapeHtml(product.image)}" data-fallback-src="${fallbackImages[product.id]}" alt="">
       <div><h3>${escapeHtml(product.name)}</h3><p>${escapeHtml(line.color)} · Tam. ${escapeHtml(line.size)}</p><p class="bag-line-price">${currencyFormat(line.unitPrice * line.quantity)}</p>
         <div class="quantity-control"><button type="button" data-bag-quantity="-1" data-index="${index}" aria-label="Diminuir quantidade">−</button><span>${line.quantity}</span><button type="button" data-bag-quantity="1" data-index="${index}" aria-label="Aumentar quantidade">+</button></div>
       </div><button class="remove-line" type="button" data-remove-line="${index}" aria-label="Remover ${escapeHtml(product.name)}">×</button>
     </article>`;
     })
     .join('');
+  bindImageFallbacks(document.querySelector('#bag-items'));
   document.querySelector('#bag-empty').hidden = bag.length !== 0;
   document.querySelector('#checkout-area').hidden = bag.length === 0;
   document.querySelector('#bag-subtotal').textContent = currencyFormat(total);
@@ -194,69 +230,21 @@ function closeBag() {
   drawerScrim.hidden = true;
 }
 
-function connectSocket() {
-  clearTimeout(reconnectTimer);
-  const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  socket = new WebSocket(
-    `${protocol}//${location.host}/ws?role=customer&sessionId=${encodeURIComponent(sessionId)}`,
-  );
-  socket.addEventListener('open', () => {
-    const savedName = readStorage('bellaCosiCustomerName', '');
-    if (savedName)
-      sendSocket({
-        channel: 'chat_channel',
-        type: 'chat:name',
-        name: savedName,
-      });
-  });
-  socket.addEventListener('message', (event) => {
-    let message;
-    try {
-      message = JSON.parse(event.data);
-    } catch {
-      return;
-    }
-    if (message.channel === 'chat_channel' && message.type === 'chat:snapshot')
-      renderCustomerMessages(message.session.messages ?? []);
-    if (
-      message.channel === 'chat_channel' &&
-      message.type === 'chat:message' &&
-      message.message.sessionId === sessionId
-    )
-      appendChatMessage(message.message, 'customer-messages');
-    if (
-      message.channel === 'orders_channel' &&
-      message.type === 'order:confirmed' &&
-      pendingCheckout
-    ) {
-      pendingCheckout = false;
-      bag = [];
-      persistBag();
-      closeBag();
-      document.querySelector('#confirmation-order-id').textContent =
-        message.order.id;
-      document.querySelector('#confirmation-dialog').showModal();
-      document.querySelector('#checkout-form').reset();
-      localStorage.removeItem('bellaCosiCustomerName');
-    }
-    if (
-      message.channel === 'orders_channel' &&
-      message.type === 'order:error'
-    ) {
-      pendingCheckout = false;
-      document.querySelector('.checkout-submit').disabled = false;
-      checkoutFeedback.textContent =
-        message.message ?? 'Não foi possível enviar o pedido.';
-    }
-  });
-  socket.addEventListener('close', () => {
-    reconnectTimer = setTimeout(connectSocket, 1800);
-  });
-}
-
-function sendSocket(message) {
-  if (socket?.readyState === WebSocket.OPEN)
-    socket.send(JSON.stringify(message));
+async function refreshCustomerChat() {
+  try {
+    const session = await apiRequest(
+      `/api/chats?sessionId=${encodeURIComponent(sessionId)}`,
+    );
+    const messages = session.messages ?? [];
+    if (messages.length)
+      messages.forEach((message) =>
+        appendChatMessage(message, 'customer-messages'),
+      );
+    else if (!document.querySelector('#customer-messages [data-message-id]'))
+      renderCustomerMessages([]);
+  } catch (error) {
+    console.error('Could not refresh customer chat:', error);
+  }
 }
 
 function appendChatMessage(message, targetId) {
@@ -269,7 +257,8 @@ function appendChatMessage(message, targetId) {
   const welcome = container.querySelector('.chat-welcome');
   if (welcome) welcome.remove();
   const bubble = document.createElement('div');
-  bubble.className = `message-bubble ${(message.sender === 'customer' && targetId === 'customer-messages') || (message.sender === 'consultant' && targetId === 'consultant-thread') ? 'is-own' : ''}`;
+  const sender = String(message.sender).toLowerCase();
+  bubble.className = `message-bubble ${(sender === 'customer' && targetId === 'customer-messages') || (sender === 'consultant' && targetId === 'consultant-thread') ? 'is-own' : ''}`;
   bubble.dataset.messageId = message.id;
   const text = document.createElement('span');
   text.textContent = message.text;
@@ -382,44 +371,48 @@ document.querySelector('#bag-items').addEventListener('click', (event) => {
 document.querySelector('#checkout-form').addEventListener('submit', (event) => {
   event.preventDefault();
   if (!bag.length || pendingCheckout) return;
-  if (socket?.readyState !== WebSocket.OPEN) {
-    checkoutFeedback.textContent =
-      'Reconectando à boutique. Tente novamente em instantes.';
-    return;
-  }
   const data = new FormData(event.currentTarget);
   pendingCheckout = true;
   document.querySelector('.checkout-submit').disabled = true;
   checkoutFeedback.textContent = 'Enviando seu pedido...';
-  sendSocket({
-    channel: 'orders_channel',
-    type: 'order:create',
-    customerName: data.get('customerName'),
-    phone: data.get('phone'),
-    items: bag.map(({ productId, size, color, quantity }) => ({
-      productId,
-      size,
-      color,
-      quantity,
-    })),
-  });
-  localStorage.setItem(
-    'bellaCosiCustomerName',
-    String(data.get('customerName')).trim(),
-  );
-  sendSocket({
-    channel: 'chat_channel',
-    type: 'chat:name',
-    name: String(data.get('customerName')).trim(),
-  });
-  setTimeout(() => {
-    if (pendingCheckout) {
+  apiRequest('/api/orders', {
+    method: 'POST',
+    body: JSON.stringify({
+      customerName: data.get('customerName'),
+      phone: data.get('phone'),
+      items: bag.map(({ productId, size, color, quantity }) => ({
+        productId,
+        size,
+        color,
+        quantity,
+      })),
+    }),
+  })
+    .then(async (order) => {
+      const customerName = String(data.get('customerName')).trim();
+      localStorage.setItem('bellaCosiCustomerName', customerName);
       pendingCheckout = false;
-      document.querySelector('.checkout-submit').disabled = false;
+      bag = [];
+      persistBag();
+      closeBag();
+      document.querySelector('#confirmation-order-id').textContent = order.id;
+      document.querySelector('#confirmation-dialog').showModal();
+      document.querySelector('#checkout-form').reset();
+      apiRequest('/api/chats', {
+        method: 'POST',
+        body: JSON.stringify({ sessionId, name: customerName }),
+      }).catch((error) =>
+        console.warn('Could not update chat customer name:', error),
+      );
+    })
+    .catch((error) => {
+      pendingCheckout = false;
       checkoutFeedback.textContent =
-        'A confirmação demorou. Verifique a conexão e tente novamente.';
-    }
-  }, 8000);
+        error.message || 'Não foi possível enviar o pedido.';
+    })
+    .finally(() => {
+      document.querySelector('.checkout-submit').disabled = false;
+    });
 });
 
 document
@@ -441,7 +434,12 @@ const chatWidget = document.querySelector('#customer-chat');
 function toggleChat(open) {
   chatWidget.hidden = !open;
   chatLauncher.setAttribute('aria-expanded', String(open));
-  if (open) document.querySelector('#customer-message-input').focus();
+  clearInterval(chatRefreshTimer);
+  if (open) {
+    document.querySelector('#customer-message-input').focus();
+    refreshCustomerChat();
+    chatRefreshTimer = setInterval(refreshCustomerChat, 5000);
+  }
 }
 chatLauncher.addEventListener('click', () => toggleChat(chatWidget.hidden));
 document
@@ -454,12 +452,15 @@ document
     const input = document.querySelector('#customer-message-input');
     const text = input.value.trim();
     if (!text) return;
-    if (socket?.readyState !== WebSocket.OPEN) {
-      showToast('Reconectando ao atendimento...');
-      return;
-    }
-    sendSocket({ channel: 'chat_channel', type: 'chat:message', text });
-    input.value = '';
+    apiRequest('/api/chats', {
+      method: 'POST',
+      body: JSON.stringify({ sessionId, text }),
+    })
+      .then((message) => {
+        appendChatMessage(message, 'customer-messages');
+        input.value = '';
+      })
+      .catch(() => showToast('Não foi possível enviar a mensagem.'));
   });
 
 document.addEventListener('keydown', (event) => {
@@ -470,10 +471,23 @@ document.addEventListener('keydown', (event) => {
 fetch('/api/products')
   .then((response) => response.json())
   .then((data) => {
-    products = data;
+    products = data.map((product) => {
+      const localImageAvailable =
+        window.APP_CONFIG?.localProductImages?.[product.id];
+      if (
+        product.image?.startsWith('/images/') &&
+        localImageAvailable === false
+      ) {
+        return {
+          ...product,
+          image: fallbackImages[product.id] ?? product.image,
+        };
+      }
+      return product;
+    });
     renderProducts();
     renderBag();
-    connectSocket();
+    refreshCustomerChat();
   })
   .catch(() => {
     productGrid.innerHTML =

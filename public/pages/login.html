@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f4efe7" />
+    <title>Acesso da boutique | Bella Così</title>
+    <link rel="stylesheet" href="/styles/tokens.css" />
+    <link rel="stylesheet" href="/styles/auth.css" />
+    <script src="/components/config.js" defer></script>
+    <script src="/components/config.generated.js" defer></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"
+      defer
+    ></script>
+    <script type="module" src="/components/auth.js"></script>
+  </head>
+  <body class="auth-page">
+    <main class="auth-main">
+      <a class="wordmark" href="/">bella così <span>BOUTIQUE</span></a>
+      <form class="auth-form" id="login-form">
+        <p class="eyebrow">Área da boutique</p>
+        <h1>Entrar</h1>
+        <label for="email">E-mail</label>
+        <input
+          id="email"
+          name="email"
+          type="email"
+          autocomplete="username"
+          required
+        />
+        <label for="password">Senha</label>
+        <input
+          id="password"
+          name="password"
+          type="password"
+          autocomplete="current-password"
+          required
+        />
+        <p class="auth-error" id="login-error" role="alert" hidden></p>
+        <button class="button button-primary" type="submit">
+          Acessar pedidos
+        </button>
+      </form>
+    </main>
+  </body>
+</html>

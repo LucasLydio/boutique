@@ -15,12 +15,18 @@
       href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600;700&family=Source+Sans+3:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css" />
-    <link rel="stylesheet" href="/index.css" />
-    <link rel="stylesheet" href="/index-collection.css" />
-    <link rel="stylesheet" href="/index-chat.css" />
-    <link rel="stylesheet" href="/index-shopping.css" />
-    <script src="/app.js" defer></script>
+    <link rel="stylesheet" href="/styles/tokens.css" />
+    <link rel="stylesheet" href="/styles/storefront.css" />
+    <link rel="stylesheet" href="/styles/collection.css" />
+    <link rel="stylesheet" href="/styles/store-chat.css" />
+    <link rel="stylesheet" href="/styles/shopping.css" />
+    <script src="/components/config.js" defer></script>
+    <script src="/components/config.generated.js" defer></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"
+      defer
+    ></script>
+    <script type="module" src="/components/storefront.js"></script>
   </head>
   <body class="storefront">
     <div class="announcement">
@@ -165,6 +171,11 @@
       aria-controls="customer-chat"
     >
       <span class="chat-dot" aria-hidden="true"></span
+      ><svg class="chat-launcher-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          d="M20 11.5a8.5 8.5 0 0 1-12.5 7.4L3 20l1.1-4.1A8.5 8.5 0 1 1 20 11.5Z"
+        />
+        <path d="M8 10h8M8 14h5" /></svg
       ><span>Falar com consultora</span>
     </button>
     <section

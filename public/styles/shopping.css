@@ -135,6 +135,10 @@
   text-align: center;
 }
 
+.bag-empty[hidden] {
+  display: none;
+}
+
 .bag-empty p {
   max-width: 230px;
 }
@@ -360,13 +364,13 @@
 
 @media (min-width: 640px) {
   .dialog-product-image {
-      height: 100%;
-      max-height: 580px;
-      aspect-ratio: auto;
-    }
-  
+    height: 100%;
+    max-height: 580px;
+    aspect-ratio: auto;
+  }
+
   .dialog-product-details {
-      align-self: center;
-      padding: var(--space-xlg);
-    }
+    align-self: center;
+    padding: var(--space-xlg);
+  }
 }

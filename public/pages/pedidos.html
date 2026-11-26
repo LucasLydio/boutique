@@ -11,10 +11,16 @@
       href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600;700&family=Source+Sans+3:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css" />
-    <link rel="stylesheet" href="/pedidos.css" />
-    <link rel="stylesheet" href="/pedidos-chat.css" />
-    <script src="/dashboard.js" defer></script>
+    <link rel="stylesheet" href="/styles/tokens.css" />
+    <link rel="stylesheet" href="/styles/dashboard.css" />
+    <link rel="stylesheet" href="/styles/dashboard-chat.css" />
+    <script src="/components/config.js" defer></script>
+    <script src="/components/config.generated.js" defer></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"
+      defer
+    ></script>
+    <script type="module" src="/components/dashboard.js"></script>
   </head>
   <body class="dashboard-page">
     <header class="site-header dashboard-header">
@@ -32,6 +38,7 @@
         ><a class="dashboard-link" href="/"
           >Ver catálogo <span aria-hidden="true">↗</span></a
         >
+        <button class="dashboard-link" id="sign-out" type="button">Sair</button>
       </div>
     </header>
     <main class="dashboard-layout">
